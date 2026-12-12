@@ -1,122 +1,215 @@
-# ~/.bashrc: executed by bash(1) for non-login shells.
-# see /usr/share/doc/bash/examples/startup-files (in the package bash-doc)
-# for examples
+# ~/.bashrc: executed by bash for interactive and sourced login shells.
+# Managed via /Users/rohanmonga/dev/git/dotfiles
 
-# If not running interactively, don't do anything
-case $- in
-    *i*) ;;
-      *) return;;
-esac
+# ==============================================================================
+# 1. Environment & PATH (runs for both login and non-login shells; idempotent)
+# ==============================================================================
 
-# don't put duplicate lines or lines starting with space in the history.
-# See bash(1) for more options
-HISTCONTROL=ignoreboth
+export BASH_SILENCE_DEPRECATION_WARNING=1
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+export EDITOR="emacs -nw"
+export VISUAL="$EDITOR"
+export LESS="-FRX"
 
-# append to the history file, don't overwrite it
-shopt -s histappend
+path_prepend() {
+    local dir="$1"
+    [ -d "$dir" ] || return 0
+    case ":$PATH:" in
+        *":$dir:"*) ;;
+        *) PATH="$dir${PATH:+:$PATH}" ;;
+    esac
+}
 
-# for setting history length see HISTSIZE and HISTFILESIZE in bash(1)
-HISTSIZE=1000
-HISTFILESIZE=2000
-
-# check the window size after each command and, if necessary,
-# update the values of LINES and COLUMNS.
-shopt -s checkwinsize
-
-# If set, the pattern "**" used in a pathname expansion context will
-# match all files and zero or more directories and subdirectories.
-#shopt -s globstar
-
-# make less more friendly for non-text input files, see lesspipe(1)
-[ -x /usr/bin/lesspipe ] && eval "$(SHELL=/bin/sh lesspipe)"
-
-# set variable identifying the chroot you work in (used in the prompt below)
-if [ -z "${debian_chroot:-}" ] && [ -r /etc/debian_chroot ]; then
-    debian_chroot=$(cat /etc/debian_chroot)
+# Homebrew environment (guarded to avoid duplicate PATH/INFOPATH on re-source)
+if [ -z "${HOMEBREW_PREFIX:-}" ] && [ -x /opt/homebrew/bin/brew ]; then
+    eval "$(/opt/homebrew/bin/brew shellenv)"
 fi
 
-# set a fancy prompt (non-color, unless we know we "want" color)
-case "$TERM" in
-    xterm-color) color_prompt=yes;;
+# Prepend in reverse priority order:
+# ~/.local/bin > ~/.antigravity-ide > ~/.antigravity > /opt/homebrew/bin > /opt/homebrew/sbin > system
+path_prepend "/opt/homebrew/sbin"
+path_prepend "/opt/homebrew/bin"
+path_prepend "$HOME/.antigravity/antigravity/bin"
+path_prepend "$HOME/.antigravity-ide/antigravity-ide/bin"
+path_prepend "$HOME/.local/bin"
+export PATH
+
+# If not running interactively, stop here so scripts/tools stay clean
+case $- in
+    *i*) ;;
+    *) return ;;
 esac
 
-# uncomment for a colored prompt, if the terminal has the capability; turned
-# off by default to not distract the user: the focus in a terminal window
-# should be on the output of commands, not on the prompt
-#force_color_prompt=yes
+# ==============================================================================
+# 2. Interactive Shell Configuration
+# ==============================================================================
 
-if [ -n "$force_color_prompt" ]; then
-    if [ -x /usr/bin/tput ] && tput setaf 1 >&/dev/null; then
-	# We have color support; assume it's compliant with Ecma-48
-	# (ISO/IEC-6429). (Lack of such support is extremely rare, and such
-	# a case would tend to support setf rather than setaf.)
-	color_prompt=yes
-    else
-	color_prompt=
+# Colors
+export CLICOLOR=1
+export LSCOLORS=GxFxCxDxBxegedabagaced
+
+# Shell options
+shopt -s histappend checkwinsize cdspell cmdhist
+if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+    shopt -s globstar dirspell 2>/dev/null || true
+fi
+
+# History
+export HISTSIZE=50000
+export HISTFILESIZE=100000
+export HISTCONTROL=ignoreboth:erasedups
+export HISTTIMEFORMAT="%F %T "
+export HISTIGNORE="ls:ll:la:cd:pwd:exit:clear:history"
+
+# Capture exit status before history sync and avoid duplicating PROMPT_COMMAND
+_LAST_EXIT=0
+_prompt_hook() {
+    _LAST_EXIT=$?
+    history -a
+}
+case ";${PROMPT_COMMAND:-};" in
+    *";_prompt_hook;"*) ;;
+    *) PROMPT_COMMAND="_prompt_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
+esac
+
+# Git prompt
+for _git_prompt_candidate in \
+    "${HOMEBREW_PREFIX:-/opt/homebrew}/etc/bash_completion.d/git-prompt.sh" \
+    "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/git/etc/bash_completion.d/git-prompt.sh" \
+    "/Library/Developer/CommandLineTools/usr/share/git-core/git-prompt.sh" \
+    "$HOME/dev/git/dotfiles/git-prompt.sh"
+do
+    if [ -r "$_git_prompt_candidate" ]; then
+        . "$_git_prompt_candidate"
+        break
+    fi
+done
+unset _git_prompt_candidate
+
+export GIT_PS1_SHOWDIRTYSTATE=1
+export GIT_PS1_SHOWSTASHSTATE=1
+export GIT_PS1_SHOWUNTRACKEDFILES=1
+export GIT_PS1_SHOWUPSTREAM="auto"
+
+PS1='[\[\033[0;95m\]\u\[\033[0m\]@\[\033[0;93m\]\h\[\033[0m\]:\[\033[0;96m\]\w\[\033[0m\]]\[\033[0;92m\]$(type -t __git_ps1 >/dev/null && __git_ps1 " (%s)")\[\033[0m\]\[\033[0;91m\]$([ "${_LAST_EXIT:-0}" -ne 0 ] && printf " [%d]" "$_LAST_EXIT")\[\033[0m\]\$ '
+
+# Tab completions (bash-completion@2 for Bash >= 4, direct fallback for Bash 3.2)
+_hb_prefix="${HOMEBREW_PREFIX:-/opt/homebrew}"
+if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+    export BASH_COMPLETION_COMPAT_DIR="$_hb_prefix/etc/bash_completion.d"
+    if [ -r "$_hb_prefix/etc/profile.d/bash_completion.sh" ]; then
+        . "$_hb_prefix/etc/profile.d/bash_completion.sh"
+    fi
+elif [ -d "$_hb_prefix/etc/bash_completion.d" ]; then
+    for _comp_file in "$_hb_prefix/etc/bash_completion.d/"*; do
+        [ -r "$_comp_file" ] && . "$_comp_file"
+    done
+    unset _comp_file
+fi
+
+if ! complete -p git >/dev/null 2>&1; then
+    for _git_comp_candidate in \
+        "$_hb_prefix/etc/bash_completion.d/git-completion.bash" \
+        "$_hb_prefix/opt/git/etc/bash_completion.d/git-completion.bash" \
+        "/Library/Developer/CommandLineTools/usr/share/git-core/git-completion.bash"
+    do
+        if [ -r "$_git_comp_candidate" ]; then
+            . "$_git_comp_candidate"
+            break
+        fi
+    done
+    unset _git_comp_candidate
+fi
+unset _hb_prefix
+
+# Readline ergonomics (only when stdin is a TTY)
+if [ -t 0 ]; then
+    bind 'set completion-ignore-case on'
+    bind 'set show-all-if-ambiguous on'
+    bind 'set mark-symlinked-directories on'
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        bind 'set colored-stats on'
+    fi
+    bind '"\e[A": history-search-backward'
+    bind '"\e[B": history-search-forward'
+
+    # fzf integration (Ctrl-R history, Ctrl-T files, Alt-C dirs)
+    if command -v fzf >/dev/null 2>&1; then
+        eval "$(fzf --bash)"
     fi
 fi
 
-source ~/dev/git/dotfiles/git-prompt.sh
-
-if [ "$color_prompt" = yes ]; then
-    PS1='${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
-else
-    PS1='${debian_chroot:+($debian_chroot)}\u@\h:\w\$ '
-fi
-PS1='${debian_chroot:+($debian_chroot)}\u@\h:\w$(__git_ps1)\$ '
-unset color_prompt force_color_prompt
-
-# If this is an xterm set the title to user@host:dir
-case "$TERM" in
-xterm*|rxvt*)
-    PS1="\[\e]0;${debian_chroot:+($debian_chroot)}\u@\h: \w\a\]$PS1"
-    ;;
-*)
-    ;;
-esac
-
-# enable color support of ls and also add handy aliases
-if [ -x /usr/bin/dircolors ]; then
-    test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
-    alias ls='ls --color=auto'
-    #alias dir='dir --color=auto'
-    #alias vdir='vdir --color=auto'
-
-    alias grep='grep --color=auto'
-    alias fgrep='fgrep --color=auto'
-    alias egrep='egrep --color=auto'
+# Lazy-load conda to keep shell startup fast (~650ms saved)
+if [ -x "/opt/homebrew/Caskroom/miniconda/base/bin/conda" ]; then
+    conda() {
+        unset -f conda
+        local __conda_setup
+        __conda_setup="$('/opt/homebrew/Caskroom/miniconda/base/bin/conda' 'shell.bash' 'hook' 2> /dev/null)"
+        if [ $? -eq 0 ]; then
+            eval "$__conda_setup"
+        elif [ -f "/opt/homebrew/Caskroom/miniconda/base/etc/profile.d/conda.sh" ]; then
+            . "/opt/homebrew/Caskroom/miniconda/base/etc/profile.d/conda.sh"
+        else
+            path_prepend "/opt/homebrew/Caskroom/miniconda/base/bin"
+        fi
+        conda "$@"
+    }
 fi
 
-# some more ls aliases
-alias ll='ls -alF'
+# Aliases
+alias ls='ls -G'
+alias ll='ls -alFh'
 alias la='ls -A'
-alias l='ls -CF'
+alias lt='ls -alFhtr'
+alias grep='grep --color=auto'
+alias emacs='emacs -nw'
+alias reload='source "$HOME/.bash_profile"'
+alias hpull='history -n'
 
-# Add an "alert" alias for long running commands.  Use like so:
-#   sleep 10; alert
-alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(history|tail -n1|sed -e '\''s/^\s*[0-9]\+\s*//;s/[;&|]\s*alert$//'\'')"'
+alias gs='git status -sb'
+alias gd='git diff'
+alias gl='git log --oneline --graph --decorate -n 20'
+alias gb='git branch -vv'
 
-# Alias definitions.
-# You may want to put all your additions into a separate file like
-# ~/.bash_aliases, instead of adding them here directly.
-# See /usr/share/doc/bash-doc/examples in the bash-doc package.
+# Helper functions
+cd() {
+    builtin cd "$@" && ls -F
+}
 
-if [ -f ~/.bash_aliases ]; then
-    . ~/.bash_aliases
-fi
+mkcd() {
+    mkdir -p "$1" && builtin cd "$1"
+}
 
-# enable programmable completion features (you don't need to enable
-# this, if it's already enabled in /etc/bash.bashrc and /etc/profile
-# sources /etc/bash.bashrc).
-if ! shopt -oq posix; then
-  if [ -f /usr/share/bash-completion/bash_completion ]; then
-    . /usr/share/bash-completion/bash_completion
-  elif [ -f /etc/bash_completion ]; then
-    . /etc/bash_completion
-  fi
-fi
+up() {
+    local count="${1:-1}"
+    local d="" i
+    for ((i = 0; i < count; i++)); do
+        d="../$d"
+    done
+    builtin cd "${d:-..}"
+}
 
-export LC_ALL=en_US.UTF-8
-export LANG=en_US.UTF-8
-export LANGUAGE=en_US.UTF-8
+extract() {
+    if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+        printf 'Usage: extract <archive-file>\n' >&2
+        return 1
+    fi
+    case "$1" in
+        *.tar.bz2|*.tbz2) tar xjf "$1" ;;
+        *.tar.gz|*.tgz)   tar xzf "$1" ;;
+        *.tar.xz)         tar xJf "$1" ;;
+        *.bz2)            bunzip2 "$1" ;;
+        *.gz)             gunzip "$1" ;;
+        *.xz)             unxz "$1" ;;
+        *.tar)            tar xf "$1" ;;
+        *.zip)            unzip "$1" ;;
+        *)
+            printf "extract: '%s' cannot be extracted via extract()\n" "$1" >&2
+            return 1
+            ;;
+    esac
+}
 
+# Machine-local overrides and secrets (untracked)
+[ -r "$HOME/.bashrc.local" ] && . "$HOME/.bashrc.local"

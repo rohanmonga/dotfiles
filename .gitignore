@@ -1,0 +1,8 @@
+.DS_Store
+*.local
+.bashrc.local
+.bash_profile.local
+.env
+.env.*
+*~
+*.swp
